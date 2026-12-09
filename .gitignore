@@ -1,0 +1,2 @@
+# Certificados TLS generados con scripts/generate-certs.sh (contienen la clave privada)
+certs/

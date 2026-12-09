@@ -4,8 +4,16 @@ services:
     container_name: flowable-rest-engine
     ports:
       - "8888:8888"
+    volumes:
+      # Certificados generados con ./scripts/generate-certs.sh
+      - ./certs:/certs:ro
     environment:
       - SERVER_PORT=8888
+      - SERVER_SSL_ENABLED=true
+      - SERVER_SSL_KEY_STORE=/certs/keystore.p12
+      - SERVER_SSL_KEY_STORE_TYPE=PKCS12
+      - SERVER_SSL_KEY_STORE_PASSWORD=changeit
+      - SERVER_SSL_KEY_ALIAS=flowable
       - FLOWABLE_REST_APP_ADMIN_USER-ID=admin
       - FLOWABLE_REST_APP_ADMIN_PASSWORD=test
 
@@ -16,24 +24,30 @@ services:
       - ./processes:/processes
       - ./decisions:/decisions
       - ./cases:/cases
+      - ./certs:/certs:ro
     depends_on:
       - flowable-rest
     entrypoint: >
       sh -c "
-        BASE=http://flowable-rest:8888/flowable-rest;
+        BASE=https://flowable-rest:8888/flowable-rest;
+        CURL='curl -s --cacert /certs/server.crt -u admin:test';
         deploy() {
           tipo=$$1; endpoint=$$2; shift 2;
           echo \"--- Desplegando modelos $$tipo ---\";
           for file in \"$$@\"; do
             if [ -f \"$$file\" ]; then
               echo \"Desplegando: $$file\";
-              curl -s -u admin:test -F \"file=@$$file\" \"$$BASE/$$endpoint\";
+              $$CURL -F \"file=@$$file\" \"$$BASE/$$endpoint\";
               echo '';
             fi;
           done;
         };
+        if [ ! -f /certs/server.crt ]; then
+          echo 'ERROR: no se encuentra certs/server.crt. Genera los certificados con ./scripts/generate-certs.sh';
+          exit 1;
+        fi;
         echo 'Esperando a que el motor Flowable esté iniciado y listo...';
-        until curl -s -f -u admin:test $$BASE/service/management/engine > /dev/null; do
+        until $$CURL -f $$BASE/service/management/engine > /dev/null; do
           echo 'Motor aún no disponible, reintentando en 3 segundos...';
           sleep 3;
         done;

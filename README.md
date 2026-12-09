@@ -15,7 +15,7 @@ Este proyecto es un componente útil en un **entorno de pruebas** para sistemas 
 
 | | Componente | Qué hace |
 |---|---|---|
-| ⚙️ | **`flowable-rest`** | El motor Flowable, expuesto mediante su API REST en el puerto `8888`. |
+| ⚙️ | **`flowable-rest`** | El motor Flowable, expuesto mediante su API REST por **HTTPS** en el puerto `8888`. |
 | 📦 | **`flowable-auto-deployer`** | Un pequeño contenedor que espera a que el motor esté listo y **despliega automáticamente** todos los modelos de las carpetas [`processes/`](processes/) (BPMN), [`decisions/`](decisions/) (DMN) y [`cases/`](cases/) (CMMN). |
 
 Olvídate de subir los modelos a mano: **lo que pongas en `processes/`, `decisions/` o `cases/` estará desplegado en el motor al arrancar**.
@@ -23,9 +23,11 @@ Olvídate de subir los modelos a mano: **lo que pongas en `processes/`, `decisio
 ```mermaid
 flowchart LR
     A["📁 processes/ · decisions/ · cases/<br/>*.bpmn · *.dmn · *.cmmn · *.xml"] -->|montadas como volumen| B["📦 flowable-auto-deployer"]
-    B -->|"1. espera a que el motor responda"| C["⚙️ flowable-rest<br/>:8888"]
+    B -->|"1. espera a que el motor responda"| C["⚙️ flowable-rest<br/>:8888 (HTTPS)"]
     B -->|"2. despliega cada modelo (POST)"| C
-    U["🧑‍💻 Tú / tus tests"] -->|API REST| C
+    U["🧑‍💻 Tú / tus tests"] -->|API REST · HTTPS| C
+    K["🔒 certs/<br/>server.crt · keystore.p12"] -.->|montada como volumen| C
+    K -.-> B
 ```
 
 > 🐳 El motor usa la imagen oficial [**`flowable/flowable-rest`**](https://hub.docker.com/r/flowable/flowable-rest) de Docker Hub. Allí están las variables de entorno y las opciones de configuración disponibles, por si necesitas cambiar algo: base de datos, credenciales, puertos, etc.
@@ -36,14 +38,36 @@ flowchart LR
 
 - [Docker](https://docs.docker.com/get-docker/) con **Docker Compose v2** (incluido en Docker Desktop).
 - El puerto **8888** libre en tu máquina.
+- **openssl** para generar los certificados TLS. En Linux y macOS suele venir instalado. En Windows viene con [Git for Windows](https://git-scm.com/download/win), y el script `.bat` lo encuentra aunque no esté en el `PATH`.
 
 Nada más. No necesitas Java, ni Maven, ni instalar Flowable. ✅
 
 ---
 
-## 🚀 Puesta en marcha en 3 pasos
+## 🚀 Puesta en marcha en 4 pasos
 
-### 1️⃣ Añade tus procesos
+### 1️⃣ Genera los certificados TLS
+
+El motor solo acepta conexiones **HTTPS**. Antes del primer arranque, genera un certificado autofirmado. Ejecuta el script que corresponda a tu sistema desde la raíz del proyecto:
+
+| Sistema | Comando |
+|---|---|
+| 🪟 Windows (`cmd`, PowerShell o doble clic) | `scripts\generate-certs.bat` |
+| 🐧 Linux, 🍎 macOS o Git Bash | `./scripts/generate-certs.sh` |
+
+Los dos scripts hacen lo mismo y generan los mismos ficheros.
+
+Se crea la carpeta `certs/` (ignorada por git) con:
+
+| Fichero | Qué es | Quién lo usa |
+|---|---|---|
+| `server.crt` | Certificado público, válido para `localhost`, `flowable-rest` y `127.0.0.1` | Los **clientes**, para confiar en el motor |
+| `server.key` | Clave privada | Nadie más: **no la compartas** |
+| `keystore.p12` | Certificado + clave en formato PKCS12 (contraseña `changeit`) | El **motor** Flowable |
+
+Solo hay que hacerlo una vez: el certificado dura 825 días. Para regenerarlo, añade `--force` al comando (`scripts\generate-certs.bat --force` o `./scripts/generate-certs.sh --force`) y reinicia el motor. Más detalles en [🔒 HTTPS y certificados](#-https-y-certificados).
+
+### 2️⃣ Añade tus procesos
 
 Copia tus modelos en la carpeta que corresponda a su tipo:
 
@@ -59,6 +83,10 @@ Se despliegan en este orden: primero DMN, después CMMN y por último BPMN.
 TestingFlowableEngine/
 ├── docker-compose.yaml
 ├── README.md
+├── scripts/
+│   ├── generate-certs.bat    ← genera los certificados TLS (Windows)
+│   └── generate-certs.sh     ← genera los certificados TLS (Linux, macOS, Git Bash)
+├── certs/                    ← certificados generados (no se versiona)
 ├── decisions/                ← tablas de decisión DMN
 ├── cases/                    ← modelos de caso CMMN
 └── processes/
@@ -66,7 +94,7 @@ TestingFlowableEngine/
     └── mi-proceso.bpmn       ← ¡añade aquí los tuyos!
 ```
 
-### 2️⃣ Arranca el entorno
+### 3️⃣ Arranca el entorno
 
 ```bash
 docker compose up
@@ -87,22 +115,24 @@ flowable-auto-deployer  | Autodespliegue completado con éxito.
 
 > 💡 Si prefieres dejarlo en segundo plano, usa `docker compose up -d` y consulta los logs con `docker compose logs -f`.
 
-### 3️⃣ ¡A probar!
+### 4️⃣ ¡A probar!
 
 El motor queda disponible en:
 
 | | |
 |---|---|
-| 🌐 **URL base de la API** | `http://localhost:8888/flowable-rest/service` |
-| 🧭 **Interfaz Swagger** | <http://localhost:8888/flowable-rest/docs/> |
+| 🌐 **URL base de la API** | `https://localhost:8888/flowable-rest/service` |
+| 🧭 **Interfaz Swagger** | <https://localhost:8888/flowable-rest/docs/> |
 | 👤 **Usuario** | `admin` |
 | 🔑 **Contraseña** | `test` |
 
 Comprueba que todo funciona:
 
 ```bash
-curl -u admin:test http://localhost:8888/flowable-rest/service/repository/process-definitions
+curl --cacert certs/server.crt -u admin:test https://localhost:8888/flowable-rest/service/repository/process-definitions
 ```
+
+> 🔒 `--cacert certs/server.crt` le dice a curl que confíe en el certificado autofirmado del motor. En el navegador verás un aviso de seguridad hasta que confíes en él: consulta [🔒 HTTPS y certificados](#-https-y-certificados).
 
 ---
 
@@ -110,11 +140,11 @@ curl -u admin:test http://localhost:8888/flowable-rest/service/repository/proces
 
 Mientras el motor está arrancado, puedes usar la **interfaz Swagger** en el navegador. Muestra todos los endpoints de la API REST y permite **ejecutarlos directamente**, viendo la petición y la respuesta completas. Es la forma más cómoda de depurar tus procesos. 🐞
 
-👉 **<http://localhost:8888/flowable-rest/docs/>**
+👉 **<https://localhost:8888/flowable-rest/docs/>**
 
 **Cómo usarla:**
 
-1. Abre la URL en el navegador.
+1. Abre la URL en el navegador. Si te muestra un aviso de seguridad, es por el certificado autofirmado: confía en él (ver [🔒 HTTPS y certificados](#-https-y-certificados)) o acepta el aviso.
 2. Pulsa **Authorize** 🔓 e introduce el usuario `admin` y la contraseña `test`.
 3. Despliega cualquier endpoint, pulsa **Try it out**, rellena los parámetros y ejecuta con **Execute**.
 
@@ -145,31 +175,31 @@ Algunas llamadas habituales para probar tus procesos. Sustituye `mockprocess` po
 
 **📜 Listar las definiciones de proceso desplegadas**
 ```bash
-curl -u admin:test http://localhost:8888/flowable-rest/service/repository/process-definitions
+curl --cacert certs/server.crt -u admin:test https://localhost:8888/flowable-rest/service/repository/process-definitions
 ```
 
 **▶️ Iniciar una instancia de proceso**
 ```bash
-curl -u admin:test -H "Content-Type: application/json" \
+curl --cacert certs/server.crt -u admin:test -H "Content-Type: application/json" \
      -d '{"processDefinitionKey": "mockprocess"}' \
-     http://localhost:8888/flowable-rest/service/runtime/process-instances
+     https://localhost:8888/flowable-rest/service/runtime/process-instances
 ```
 
 **📝 Ver las tareas pendientes**
 ```bash
-curl -u admin:test http://localhost:8888/flowable-rest/service/runtime/tasks
+curl --cacert certs/server.crt -u admin:test https://localhost:8888/flowable-rest/service/runtime/tasks
 ```
 
 **✅ Completar una tarea**
 ```bash
-curl -u admin:test -H "Content-Type: application/json" \
+curl --cacert certs/server.crt -u admin:test -H "Content-Type: application/json" \
      -d '{"action": "complete"}' \
-     http://localhost:8888/flowable-rest/service/runtime/tasks/<ID_DE_LA_TAREA>
+     https://localhost:8888/flowable-rest/service/runtime/tasks/<ID_DE_LA_TAREA>
 ```
 
 **🔍 Consultar el estado del motor**
 ```bash
-curl -u admin:test http://localhost:8888/flowable-rest/service/management/engine
+curl --cacert certs/server.crt -u admin:test https://localhost:8888/flowable-rest/service/management/engine
 ```
 
 📚 Referencia completa: [documentación de la API REST de Flowable](https://www.flowable.com/open-source/docs/bpmn/ch14-REST).
@@ -225,12 +255,46 @@ INFO ... flowable.process.trace : [mockprocess:1:…] Fin de la tarea humana moc
 
 ---
 
+## 🔒 HTTPS y certificados
+
+El motor sirve su API **solo por HTTPS**, con el certificado autofirmado de `certs/`. Las peticiones por `http://` reciben un error `400`.
+
+Como el certificado no lo firma una autoridad conocida, **cada cliente tiene que confiar explícitamente en `certs/server.crt`**. Así el cliente comprueba que habla con tu motor y no con otro.
+
+| Cliente | Cómo confiar en el certificado |
+|---|---|
+| **curl** (también `curl.exe` de Windows) | Añade `--cacert certs/server.crt` a cada llamada |
+| **Navegador** (Windows) | Importa el certificado en el almacén de confianza de tu usuario y reinicia el navegador. En PowerShell: `Import-Certificate -FilePath certs\server.crt -CertStoreLocation Cert:\CurrentUser\Root` (Windows pide confirmación). Sirve también para Edge, Chrome y clientes .NET |
+| **Java** | Crea un truststore: `keytool -importcert -noprompt -file certs/server.crt -alias flowable-test -keystore truststore.p12 -storetype PKCS12 -storepass changeit`. Después arranca la JVM con `-Djavax.net.ssl.trustStore=truststore.p12 -Djavax.net.ssl.trustStorePassword=changeit` |
+| **Node.js** | Variable de entorno `NODE_EXTRA_CA_CERTS=certs/server.crt` |
+| **Python** (`requests`) | `requests.get(url, auth=("admin", "test"), verify="certs/server.crt")` |
+| **Postman** | *Settings → Certificates → CA certificates* y selecciona `certs/server.crt` |
+
+> ⚠️ **Evita desactivar la verificación** (`curl -k`, `verify=False`, etc.) salvo para una prueba puntual. La conexión seguiría cifrada, pero no comprobarías con quién hablas.
+
+> ⚠️ En Java, el truststore indicado con `-Djavax.net.ssl.trustStore` **sustituye** al de la JVM. Si tu cliente también llama a servicios HTTPS públicos, importa el certificado en una copia del `cacerts` de la JVM en lugar de en un truststore vacío.
+
+**Nombres válidos.** El certificado es válido para `localhost` y `127.0.0.1`, que usan tus clientes, y para `flowable-rest`, que usa el desplegador dentro de la red Docker. Si un cliente llega al motor por otro nombre o IP, añádelo a `subjectAltName` en los dos scripts ([`generate-certs.bat`](scripts/generate-certs.bat) y [`generate-certs.sh`](scripts/generate-certs.sh)) y regenera los certificados.
+
+**Regenerar los certificados** (por ejemplo, al caducar o al añadir un nombre):
+
+```bash
+scripts\generate-certs.bat --force      # Windows
+./scripts/generate-certs.sh --force     # Linux, macOS, Git Bash
+docker compose up -d --force-recreate
+```
+
+Después, vuelve a distribuir el nuevo `server.crt` a los clientes que ya confiaban en el anterior.
+
+---
+
 ## 🛠️ Personalización
 
 Todo se configura en [`docker-compose.yaml`](docker-compose.yaml):
 
-- **Credenciales** → variables `FLOWABLE_REST_APP_ADMIN_USER-ID` y `FLOWABLE_REST_APP_ADMIN_PASSWORD`. Si las cambias, actualiza también el `admin:test` que usa el desplegador en sus llamadas `curl`.
-- **Puerto** → cambia `"8888:8888"` por, p. ej., `"9090:8888"` para exponer el motor en `localhost:9090`. Si quieres cambiar también el puerto **dentro** del contenedor, actualízalo en los tres sitios donde aparece: el mapeo de `ports`, la variable `SERVER_PORT` y la variable `BASE` del desplegador.
+- **Credenciales** → variables `FLOWABLE_REST_APP_ADMIN_USER-ID` y `FLOWABLE_REST_APP_ADMIN_PASSWORD`. Si las cambias, actualiza también el `admin:test` que usa el desplegador en su variable `CURL`.
+- **Puerto** → cambia `"8888:8888"` por, p. ej., `"9090:8888"` para exponer el motor en `https://localhost:9090`. Si quieres cambiar también el puerto **dentro** del contenedor, actualízalo en los tres sitios donde aparece: el mapeo de `ports`, la variable `SERVER_PORT` y la variable `BASE` del desplegador.
+- **Contraseña del keystore** → si cambias `changeit`, cámbiala a la vez en `KEYSTORE_PASSWORD` de los dos scripts de `scripts/` y en `SERVER_SSL_KEY_STORE_PASSWORD`, y regenera los certificados.
 
 ---
 
@@ -253,7 +317,25 @@ Otro servicio ocupa ese puerto. Cambia el mapeo en `docker-compose.yaml` (ver *P
 <details>
 <summary><b>El desplegador se queda esperando indefinidamente</b></summary>
 
-El motor no ha llegado a arrancar. Revisa sus logs con `docker compose logs flowable-rest`.
+El motor no ha llegado a arrancar. Revisa sus logs con `docker compose logs flowable-rest`. La causa más habitual es que falte `certs/keystore.p12`: genera los certificados con `scripts\generate-certs.bat` (Windows) o `./scripts/generate-certs.sh` y vuelve a arrancar.
+</details>
+
+<details>
+<summary><b>El desplegador termina con «no se encuentra certs/server.crt»</b></summary>
+
+No has generado los certificados. Ejecuta `scripts\generate-certs.bat` (Windows) o `./scripts/generate-certs.sh` y después `docker compose up -d --force-recreate`.
+</details>
+
+<details>
+<summary><b>Error de certificado en el cliente (curl: (60), <code>PKIX path building failed</code>, <code>self-signed certificate</code>…)</b></summary>
+
+El cliente no confía en el certificado del motor. Configúralo como se explica en [🔒 HTTPS y certificados](#-https-y-certificados). Si regeneraste los certificados, los clientes tienen que usar el `server.crt` nuevo.
+</details>
+
+<details>
+<summary><b>Obtengo un error <code>400 Bad Request</code></b></summary>
+
+Probablemente estás llamando por `http://`. El motor solo acepta `https://`.
 </details>
 
 <details>
