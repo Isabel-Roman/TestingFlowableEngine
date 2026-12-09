@@ -15,15 +15,15 @@ Este proyecto es un componente útil en un **entorno de pruebas** para sistemas 
 
 | | Componente | Qué hace |
 |---|---|---|
-| ⚙️ | **`flowable-rest`** | El motor Flowable, expuesto mediante su API REST en el puerto `8080`. |
-| 📦 | **`flowable-auto-deployer`** | Un pequeño contenedor que espera a que el motor esté listo y **despliega automáticamente** todos los procesos de la carpeta [`processes/`](processes/). |
+| ⚙️ | **`flowable-rest`** | El motor Flowable, expuesto mediante su API REST en el puerto `8888`. |
+| 📦 | **`flowable-auto-deployer`** | Un pequeño contenedor que espera a que el motor esté listo y **despliega automáticamente** todos los modelos de las carpetas [`processes/`](processes/) (BPMN), [`decisions/`](decisions/) (DMN) y [`cases/`](cases/) (CMMN). |
 
-Olvídate de subir los modelos a mano: **lo que pongas en `processes/` estará desplegado en el motor al arrancar**.
+Olvídate de subir los modelos a mano: **lo que pongas en `processes/`, `decisions/` o `cases/` estará desplegado en el motor al arrancar**.
 
 ```mermaid
 flowchart LR
-    A["📁 processes/<br/>*.bpmn · *.xml"] -->|montada como volumen| B["📦 flowable-auto-deployer"]
-    B -->|"1. espera a que el motor responda"| C["⚙️ flowable-rest<br/>:8080"]
+    A["📁 processes/ · decisions/ · cases/<br/>*.bpmn · *.dmn · *.cmmn · *.xml"] -->|montadas como volumen| B["📦 flowable-auto-deployer"]
+    B -->|"1. espera a que el motor responda"| C["⚙️ flowable-rest<br/>:8888"]
     B -->|"2. despliega cada modelo (POST)"| C
     U["🧑‍💻 Tú / tus tests"] -->|API REST| C
 ```
@@ -35,7 +35,7 @@ flowchart LR
 ## 📋 Requisitos
 
 - [Docker](https://docs.docker.com/get-docker/) con **Docker Compose v2** (incluido en Docker Desktop).
-- El puerto **8080** libre en tu máquina.
+- El puerto **8888** libre en tu máquina.
 
 Nada más. No necesitas Java, ni Maven, ni instalar Flowable. ✅
 
@@ -45,12 +45,22 @@ Nada más. No necesitas Java, ni Maven, ni instalar Flowable. ✅
 
 ### 1️⃣ Añade tus procesos
 
-Copia tus modelos BPMN 2.0 en la carpeta `processes/`. Se admiten las extensiones **`.bpmn`** y **`.xml`**.
+Copia tus modelos en la carpeta que corresponda a su tipo:
+
+| Carpeta | Tipo de modelo | Extensiones admitidas |
+|---|---|---|
+| `processes/` | Procesos BPMN 2.0 | **`.bpmn`**, **`.xml`** |
+| `decisions/` | Decisiones DMN | **`.dmn`**, **`.xml`** |
+| `cases/` | Casos CMMN | **`.cmmn`**, **`.xml`** |
+
+Se despliegan en este orden: primero DMN, después CMMN y por último BPMN.
 
 ```
 TestingFlowableEngine/
 ├── docker-compose.yaml
 ├── README.md
+├── decisions/                ← tablas de decisión DMN
+├── cases/                    ← modelos de caso CMMN
 └── processes/
     ├── mockprocess.bpmn      ← incluido de ejemplo
     └── mi-proceso.bpmn       ← ¡añade aquí los tuyos!
@@ -67,7 +77,10 @@ Verás en la consola cómo el desplegador espera al motor y después sube los pr
 ```
 flowable-auto-deployer  | Esperando a que el motor Flowable esté iniciado y listo...
 flowable-auto-deployer  | Motor aún no disponible, reintentando en 3 segundos...
-flowable-auto-deployer  | ¡Motor Flowable listo! Iniciando autodespliegue de modelos BPMN...
+flowable-auto-deployer  | ¡Motor Flowable listo! Iniciando autodespliegue de modelos DMN, CMMN y BPMN...
+flowable-auto-deployer  | --- Desplegando modelos DMN ---
+flowable-auto-deployer  | --- Desplegando modelos CMMN ---
+flowable-auto-deployer  | --- Desplegando modelos BPMN ---
 flowable-auto-deployer  | Desplegando: /processes/mockprocess.bpmn
 flowable-auto-deployer  | Autodespliegue completado con éxito.
 ```
@@ -80,15 +93,15 @@ El motor queda disponible en:
 
 | | |
 |---|---|
-| 🌐 **URL base de la API** | `http://localhost:8080/flowable-rest/service` |
-| 🧭 **Interfaz Swagger** | <http://localhost:8080/flowable-rest/docs/> |
+| 🌐 **URL base de la API** | `http://localhost:8888/flowable-rest/service` |
+| 🧭 **Interfaz Swagger** | <http://localhost:8888/flowable-rest/docs/> |
 | 👤 **Usuario** | `admin` |
 | 🔑 **Contraseña** | `test` |
 
 Comprueba que todo funciona:
 
 ```bash
-curl -u admin:test http://localhost:8080/flowable-rest/service/repository/process-definitions
+curl -u admin:test http://localhost:8888/flowable-rest/service/repository/process-definitions
 ```
 
 ---
@@ -97,7 +110,7 @@ curl -u admin:test http://localhost:8080/flowable-rest/service/repository/proces
 
 Mientras el motor está arrancado, puedes usar la **interfaz Swagger** en el navegador. Muestra todos los endpoints de la API REST y permite **ejecutarlos directamente**, viendo la petición y la respuesta completas. Es la forma más cómoda de depurar tus procesos. 🐞
 
-👉 **<http://localhost:8080/flowable-rest/docs/>**
+👉 **<http://localhost:8888/flowable-rest/docs/>**
 
 **Cómo usarla:**
 
@@ -132,31 +145,31 @@ Algunas llamadas habituales para probar tus procesos. Sustituye `mockprocess` po
 
 **📜 Listar las definiciones de proceso desplegadas**
 ```bash
-curl -u admin:test http://localhost:8080/flowable-rest/service/repository/process-definitions
+curl -u admin:test http://localhost:8888/flowable-rest/service/repository/process-definitions
 ```
 
 **▶️ Iniciar una instancia de proceso**
 ```bash
 curl -u admin:test -H "Content-Type: application/json" \
      -d '{"processDefinitionKey": "mockprocess"}' \
-     http://localhost:8080/flowable-rest/service/runtime/process-instances
+     http://localhost:8888/flowable-rest/service/runtime/process-instances
 ```
 
 **📝 Ver las tareas pendientes**
 ```bash
-curl -u admin:test http://localhost:8080/flowable-rest/service/runtime/tasks
+curl -u admin:test http://localhost:8888/flowable-rest/service/runtime/tasks
 ```
 
 **✅ Completar una tarea**
 ```bash
 curl -u admin:test -H "Content-Type: application/json" \
      -d '{"action": "complete"}' \
-     http://localhost:8080/flowable-rest/service/runtime/tasks/<ID_DE_LA_TAREA>
+     http://localhost:8888/flowable-rest/service/runtime/tasks/<ID_DE_LA_TAREA>
 ```
 
 **🔍 Consultar el estado del motor**
 ```bash
-curl -u admin:test http://localhost:8080/flowable-rest/service/management/engine
+curl -u admin:test http://localhost:8888/flowable-rest/service/management/engine
 ```
 
 📚 Referencia completa: [documentación de la API REST de Flowable](https://www.flowable.com/open-source/docs/bpmn/ch14-REST).
@@ -202,7 +215,7 @@ INFO ... flowable.process.trace : [mockprocess:1:…] Fin de la tarea humana moc
 |---|---|
 | ▶️ Arrancar todo | `docker compose up -d` |
 | 📄 Ver los logs | `docker compose logs -f` |
-| ♻️ Volver a desplegar los procesos (tras añadir o modificar alguno) | `docker compose up flowable-auto-deployer` |
+| ♻️ Volver a desplegar los modelos (tras añadir o modificar alguno) | `docker compose up flowable-auto-deployer` |
 | 🧹 Empezar de cero con un motor limpio | `docker compose down && docker compose up -d` |
 | ⏹️ Parar todo | `docker compose down` |
 
@@ -217,14 +230,14 @@ INFO ... flowable.process.trace : [mockprocess:1:…] Fin de la tarea humana moc
 Todo se configura en [`docker-compose.yaml`](docker-compose.yaml):
 
 - **Credenciales** → variables `FLOWABLE_REST_APP_ADMIN_USER-ID` y `FLOWABLE_REST_APP_ADMIN_PASSWORD`. Si las cambias, actualiza también el `admin:test` que usa el desplegador en sus llamadas `curl`.
-- **Puerto** → cambia `"8080:8080"` por, p. ej., `"9090:8080"` para exponer el motor en `localhost:9090`.
+- **Puerto** → cambia `"8888:8888"` por, p. ej., `"9090:8888"` para exponer el motor en `localhost:9090`. Si quieres cambiar también el puerto **dentro** del contenedor, actualízalo en los tres sitios donde aparece: el mapeo de `ports`, la variable `SERVER_PORT` y la variable `BASE` del desplegador.
 
 ---
 
 ## 🩺 Solución de problemas
 
 <details>
-<summary><b>El puerto 8080 ya está en uso</b></summary>
+<summary><b>El puerto 8888 ya está en uso</b></summary>
 
 Otro servicio ocupa ese puerto. Cambia el mapeo en `docker-compose.yaml` (ver *Personalización*) o detén el otro servicio.
 </details>

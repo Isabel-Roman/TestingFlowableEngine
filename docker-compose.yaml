@@ -3,9 +3,9 @@ services:
     image: flowable/flowable-rest
     container_name: flowable-rest-engine
     ports:
-      - "8080:8080"
+      - "8888:8888"
     environment:
-      - SERVER_PORT=8080
+      - SERVER_PORT=8888
       - FLOWABLE_REST_APP_ADMIN_USER-ID=admin
       - FLOWABLE_REST_APP_ADMIN_PASSWORD=test
 
@@ -14,22 +14,32 @@ services:
     container_name: flowable-auto-deployer
     volumes:
       - ./processes:/processes
+      - ./decisions:/decisions
+      - ./cases:/cases
     depends_on:
       - flowable-rest
     entrypoint: >
       sh -c "
+        BASE=http://flowable-rest:8888/flowable-rest;
+        deploy() {
+          tipo=$$1; endpoint=$$2; shift 2;
+          echo \"--- Desplegando modelos $$tipo ---\";
+          for file in \"$$@\"; do
+            if [ -f \"$$file\" ]; then
+              echo \"Desplegando: $$file\";
+              curl -s -u admin:test -F \"file=@$$file\" \"$$BASE/$$endpoint\";
+              echo '';
+            fi;
+          done;
+        };
         echo 'Esperando a que el motor Flowable esté iniciado y listo...';
-        until curl -s -f -u admin:test http://flowable-rest:8080/flowable-rest/service/management/engine > /dev/null; do
+        until curl -s -f -u admin:test $$BASE/service/management/engine > /dev/null; do
           echo 'Motor aún no disponible, reintentando en 3 segundos...';
           sleep 3;
         done;
-        echo '¡Motor Flowable listo! Iniciando autodespliegue de modelos BPMN...';
-        for file in /processes/*.xml /processes/*.bpmn; do
-          if [ -f \"$$file\" ]; then
-            echo \"Desplegando: $$file\";
-            curl -u admin:test -F \"file=@$$file\" http://flowable-rest:8080/flowable-rest/service/repository/deployments;
-            echo '';
-          fi;
-        done;
+        echo '¡Motor Flowable listo! Iniciando autodespliegue de modelos DMN, CMMN y BPMN...';
+        deploy DMN  dmn-api/dmn-repository/deployments   /decisions/*.dmn /decisions/*.xml;
+        deploy CMMN cmmn-api/cmmn-repository/deployments /cases/*.cmmn    /cases/*.xml;
+        deploy BPMN service/repository/deployments       /processes/*.bpmn /processes/*.xml;
         echo 'Autodespliegue completado con éxito.';
       "
